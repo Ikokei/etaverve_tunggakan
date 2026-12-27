@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Laporan Pembelajaran Siswa - Etaverve</title>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Arial, sans-serif;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 18% 20%, rgba(196, 181, 253, 0.72), transparent 48%),
+        radial-gradient(circle at 82% 78%, rgba(147, 197, 253, 0.68), transparent 50%),
+        linear-gradient(135deg, #f5f3ff 0%, #eef2ff 52%, #e0f2fe 100%);
+    }
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 18px;
+      padding: 28px;
+      box-shadow: 0 20px 45px rgba(55, 48, 163, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+    }
+    .banner { width: 100%; height: 96px; object-fit: cover; border-radius: 12px; border: 1px solid #e5e7eb; }
+    .title { text-align: center; margin: 16px 0 20px; border-bottom: 1px solid #e5e7eb; padding-bottom: 14px; }
+    .title h1 { margin: 0; font-size: 24px; letter-spacing: .5px; color: #111827; }
+    .title p { margin: 4px 0 0; color: #64748b; font-size: 13px; }
+    .status { font-size: 12px; color: #684fa3; margin-top: 6px; font-weight: 700; }
+    label { display: block; font-weight: 700; font-size: 14px; margin: 14px 0 6px; color: #1f2937; }
+    input, textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 11px 13px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    textarea { min-height: 130px; font-family: ui-monospace, Consolas, monospace; }
+    .btn {
+      background: #684fa3;
+      color: #fff;
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:hover { background: #563f8b; }
+    .btn-outline {
+      background: #fff;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .bar { height: 10px; background: #f1f5f9; border-radius: 999px; margin: 16px 0; overflow: hidden; }
+    .bar > div { width: 100%; height: 100%; background: #684fa3; }
+    table { width: 100%; border-collapse: separate; border-spacing: 4px 0; margin-top: 10px; }
+    th { background: #684fa3; color: #fff; font-size: 12px; padding: 11px 8px; border-radius: 6px; }
+    td {
+      padding: 10px 8px;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 13px;
+      vertical-align: top;
+      white-space: pre-line;
+      word-break: break-word;
+    }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; align-items: center; }
+    .logout { margin-left: auto; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <img class="banner" id="bannerImg" src="/images/etaverve-banner.png" alt="Etaverve" />
+    <div class="title">
+      <h1>LAPORAN PEMBELAJARAN SISWA</h1>
+      <p>Monitoring Perkembangan Siswa</p>
+      <div class="status" id="saveStatus">Memuat dari MongoDB Atlas...</div>
+    </div>
+
+    <label for="studentName">Nama Siswa:</label>
+    <input id="studentName" placeholder="Contoh: Andi Pratama" />
+
+    <label for="monthLabel">Pembelajaran Bulan:</label>
+    <input id="monthLabel" placeholder="Contoh: Januari 2025" />
+
+    <label for="rawPaste">Paste Tabel dari Excel / Spreadsheet:</label>
+    <textarea id="rawPaste" placeholder="Salin (Ctrl+C) tabel dari Excel/Google Sheets dan tempel (Ctrl+V) di sini..."></textarea>
+
+    <div style="margin-top:14px;">
+      <button class="btn" id="processBtn" type="button">Proses Data</button>
+    </div>
+
+    <div class="bar"><div></div></div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>NO</th>
+          <th>TANGGAL</th>
+          <th>PERTEMUAN</th>
+          <th>MATERI PEMBELAJARAN</th>
+          <th>DOKUMENTASI</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+
+    <div class="actions">
+      <button class="btn" id="pdfFullBtn" type="button">Download PDF dengan Gambar</button>
+      <button class="btn-outline" id="pdfCompactBtn" type="button">PDF Ringkas</button>
+      <button class="btn-outline logout" id="logoutBtn" type="button">Logout</button>
+    </div>
+  </div>
+
+  <script>
+    let rows = [];
+    let saveTimer = null;
+
+    function parseSpreadsheet(raw) {
+      return raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map((line, i) => {
+        const c = line.split("\t").map(x => x.trim());
+        const hasNo = c.length >= 5;
+        return {
+          no: hasNo ? c[0] : String(i + 1),
+          tanggal: hasNo ? c[1] : (c[0] || ""),
+          pertemuan: hasNo ? c[2] : (c[1] || ""),
+          materi: hasNo ? c[3] : (c[2] || ""),
+          dokumentasi: hasNo ? c[4] : (c[3] || "")
+        };
+      });
+    }
+
+    function renderTable() {
+      tableBody.innerHTML = rows.map(r => `
+        <tr>
+          <td style="text-align:center;">${escapeHtml(r.no)}</td>
+          <td>${escapeHtml(r.tanggal)}</td>
+          <td style="text-align:center;">${escapeHtml(r.pertemuan)}</td>
+          <td>${escapeHtml(r.materi)}</td>
+          <td>${escapeHtml(r.dokumentasi)}</td>
+        </tr>
+      `).join("");
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    function scheduleSave() {
+      saveStatus.textContent = "Menyimpan...";
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(async () => {
+        const res = await fetch("/api/report", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            studentName: studentName.value,
+            monthLabel: monthLabel.value,
+            rawPaste: rawPaste.value,
+            rows
+          })
+        });
+        saveStatus.textContent = res.ok
+          ? "Tersimpan otomatis di MongoDB Atlas"
+          : "Gagal menyimpan — cek koneksi MongoDB";
+      }, 450);
+    }
+
+    async function loadDraft() {
+      const res = await fetch("/api/report");
+      if (res.status === 401) return (location.href = "/login.html");
+      if (!res.ok) {
+        saveStatus.textContent = "Gagal memuat data dari MongoDB Atlas";
+        return;
+      }
+      const d = await res.json();
+      studentName.value = d.studentName || "";
+      monthLabel.value = d.monthLabel || "";
+      rawPaste.value = d.rawPaste || "";
+      rows = Array.isArray(d.rows) ? d.rows : [];
+      renderTable();
+      saveStatus.textContent = "Tersinkron ke MongoDB Atlas";
+    }
+
+    async function imgToDataUrl(url) {
+      const r = await fetch(url);
+      const b = await r.blob();
+      return new Promise(resolve => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result);
+        fr.readAsDataURL(b);
+      });
+    }
+
+    async function exportPdf(mode) {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: "pt", format: "a4" });
+      const w = doc.internal.pageSize.getWidth();
+
+      const banner = await imgToDataUrl("/images/etaverve-banner.png");
+      doc.addImage(banner, "PNG", 36, 20, w - 72, 54);
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(15);
+      doc.setTextColor(26, 35, 58);
+      doc.text("LAPORAN PEMBELAJARAN SISWA", w / 2, 98, { align: "center" });
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.setTextColor(71, 85, 105);
+      doc.text("Monitoring Perkembangan Siswa", w / 2, 114, { align: "center" });
+
+      const today = new Date().toLocaleDateString("id-ID");
+      doc.setFillColor(244, 246, 249);
+      doc.rect(36, 128, w - 72, 46, "F");
+      doc.setFillColor(87, 106, 232);
+      doc.rect(36, 128, 6, 46, "F");
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(26, 35, 126);
+      doc.text(`Nama Siswa: ${studentName.value || "-"}`, 52, 146);
+      doc.text(`Pembelajaran Bulan: ${monthLabel.value || "-"}`, 52, 164);
+      doc.text(`Tanggal Cetak: ${today}`, w - 48, 146, { align: "right" });
+      doc.text(`Total Pertemuan: ${rows.length}`, w - 48, 164, { align: "right" });
+
+      const head = mode === "full"
+        ? [["No", "Tanggal", "Pertemuan", "Materi Pembelajaran", "Dokumentasi"]]
+        : [["No", "Tanggal", "Pertemuan", "Materi Pembelajaran"]];
+
+      const body = rows.map(r => mode === "full"
+        ? [r.no, r.tanggal, r.pertemuan, r.materi, r.dokumentasi]
+        : [r.no, r.tanggal, r.pertemuan, r.materi]);
+
+      doc.autoTable({
+        startY: 188,
+        head,
+        body,
+        styles: { fontSize: 8.5, cellPadding: 6, overflow: "linebreak" },
+        headStyles: { fillColor: [24, 119, 173], textColor: 255 },
+        alternateRowStyles: { fillColor: [245, 246, 248] },
+        didDrawPage: (data) => {
+          const total = doc.getNumberOfPages();
+          doc.setFontSize(8.5);
+          doc.setTextColor(120);
+          doc.text(`Halaman ${data.pageNumber} dari ${total}`, w - 36, doc.internal.pageSize.getHeight() - 18, { align: "right" });
+        }
+      });
+
+      const slug = (studentName.value || "siswa").toLowerCase().replace(/\s+/g, "-");
+      doc.save(`laporan-${slug}-${mode}.pdf`);
+    }
+
+    studentName.addEventListener("input", scheduleSave);
+    monthLabel.addEventListener("input", scheduleSave);
+    rawPaste.addEventListener("input", scheduleSave);
+    processBtn.addEventListener("click", () => { rows = parseSpreadsheet(rawPaste.value); renderTable(); scheduleSave(); });
+    pdfFullBtn.addEventListener("click", () => exportPdf("full"));
+    pdfCompactBtn.addEventListener("click", () => exportPdf("compact"));
+    logoutBtn.addEventListener("click", async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login.html"; });
+
+    loadDraft();
+  </script>
+</body>
+</html>
